@@ -75,10 +75,14 @@ func (r *Runtime) NetworkNamespace(ctx context.Context, podUID string) (string, 
 	return networkNamespace, nil
 }
 
+// PodSandboxID returns the ID of the most recently created ready sandbox of the pod
 func (r *Runtime) PodSandboxID(ctx context.Context, podUID string) (string, error) {
 	// Labels used by Kubernetes: https://github.com/kubernetes/kubernetes/blob/v1.29.2/staging/src/k8s.io/kubelet/pkg/types/labels.go#L19
 	ListPodSandboxRequest, err := r.Client.ListPodSandbox(ctx, &cri.ListPodSandboxRequest{
 		Filter: &cri.PodSandboxFilter{
+			State: &cri.PodSandboxStateValue{
+				State: cri.PodSandboxState_SANDBOX_READY,
+			},
 			LabelSelector: map[string]string{
 				types.KubernetesPodUIDLabel: podUID,
 			},
@@ -92,11 +96,14 @@ func (r *Runtime) PodSandboxID(ctx context.Context, podUID string) (string, erro
 		return "", fmt.Errorf("ListPodSandbox returned 0 item for pod %s", podUID)
 	}
 
-	if len(ListPodSandboxRequest.Items) > 1 {
-		return "", fmt.Errorf("ListPodSandbox returned more than 1 item for pod %s", podUID)
+	newestPodSandbox := ListPodSandboxRequest.Items[0]
+	for _, podSandbox := range ListPodSandboxRequest.Items[1:] {
+		if podSandbox.CreatedAt > newestPodSandbox.CreatedAt {
+			newestPodSandbox = podSandbox
+		}
 	}
 
-	return ListPodSandboxRequest.Items[0].Id, nil
+	return newestPodSandbox.Id, nil
 }
 
 func connect(socketPath string, timeout time.Duration) (*grpc.ClientConn, error) {
