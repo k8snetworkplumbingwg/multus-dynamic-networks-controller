@@ -14,15 +14,15 @@ import (
 )
 
 type CrioClient struct {
-	cachePodSandboxID map[string]string // Key: podUID, value: podSandboxID
-	cacheNetNs        map[string]string // Key: podSandboxID, value: netns
+	cachePodSandboxes map[string][]*crioruntime.PodSandbox // Key: podUID, value: the pod's sandboxes
+	cacheNetNs        map[string]string                    // Key: podSandboxID, value: netns
 }
 
 type ClientOpt func(client *CrioClient)
 
 func NewFakeClient(opts ...ClientOpt) *CrioClient {
 	client := &CrioClient{
-		cachePodSandboxID: map[string]string{},
+		cachePodSandboxes: map[string][]*crioruntime.PodSandbox{},
 		cacheNetNs:        map[string]string{},
 	}
 	for _, opt := range opts {
@@ -32,8 +32,21 @@ func NewFakeClient(opts ...ClientOpt) *CrioClient {
 }
 
 func WithCachedContainer(podUID, podSandboxID string, netnsPath string) ClientOpt {
+	return WithCachedSandbox(podUID, podSandboxID, netnsPath, crioruntime.PodSandboxState_SANDBOX_READY, 0)
+}
+
+// WithCachedSandbox can be used multiple times for the same pod
+func WithCachedSandbox(
+	podUID, podSandboxID, netnsPath string,
+	state crioruntime.PodSandboxState,
+	createdAt int64,
+) ClientOpt {
 	return func(client *CrioClient) {
-		client.cachePodSandboxID[podUID] = podSandboxID
+		client.cachePodSandboxes[podUID] = append(client.cachePodSandboxes[podUID], &crioruntime.PodSandbox{
+			Id:        podSandboxID,
+			State:     state,
+			CreatedAt: createdAt,
+		})
 		client.cacheNetNs[podSandboxID] = netnsPath
 	}
 }
@@ -100,14 +113,13 @@ func (cc CrioClient) ListPodSandbox(
 		return res, nil
 	}
 
-	id, exists := cc.cachePodSandboxID[podUID]
-	if !exists {
-		return res, nil
+	stateFilter := listPodSandboxRequest.Filter.State
+	for _, sandbox := range cc.cachePodSandboxes[podUID] {
+		if stateFilter != nil && sandbox.State != stateFilter.State {
+			continue
+		}
+		res.Items = append(res.Items, sandbox)
 	}
-
-	res.Items = append(res.Items, &crioruntime.PodSandbox{
-		Id: id,
-	})
 	return res, nil
 }
 
