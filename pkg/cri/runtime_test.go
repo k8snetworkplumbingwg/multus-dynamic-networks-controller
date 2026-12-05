@@ -84,6 +84,10 @@ var _ = Describe("CRI runtime", func() {
 				fake.WithCachedSandbox(podUID, podSandboxID, netnsPath, crioruntime.PodSandboxState_SANDBOX_READY, 2),
 				fake.WithCachedSandbox(podUID, oldPodSandboxID, oldNetnsPath, crioruntime.PodSandboxState_SANDBOX_READY, 1),
 			),
+			Entry("the most recently created one, when both sandboxes are ready and the older one is listed first",
+				fake.WithCachedSandbox(podUID, oldPodSandboxID, oldNetnsPath, crioruntime.PodSandboxState_SANDBOX_READY, 1),
+				fake.WithCachedSandbox(podUID, podSandboxID, netnsPath, crioruntime.PodSandboxState_SANDBOX_READY, 2),
+			),
 		)
 	})
 
